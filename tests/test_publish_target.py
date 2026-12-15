@@ -485,3 +485,40 @@ class _FakeList:
 
     def list(self):
         return self._items
+
+
+class TestRedeployKeepsAssets:
+    """A redeploy must not drop assets added in the Console, such as a PDF."""
+
+    class _Service:
+        def __init__(self, assets):
+            self._assets = assets
+            self.fetched = []
+
+        def builds(self, sid):
+            service = self
+
+            class _Build:
+                def fetch(self):
+                    service.fetched.append(sid)
+                    return type("Build", (), {"asset_versions": service._assets})()
+
+            return _Build()
+
+    def _environment(self, build_sid):
+        return type("Environment", (), {"build_sid": build_sid})()
+
+    def test_the_live_builds_assets_are_carried_forward(self, deployer):
+        pdf = {"sid": "ZN1", "path": "/comunicado.pdf"}
+        service = self._Service([pdf])
+
+        assets = deployer.deployed_asset_versions(service, self._environment("ZB1"))
+
+        assert assets == [pdf]
+        assert service.fetched == ["ZB1"]
+
+    def test_a_never_deployed_environment_has_no_assets(self, deployer):
+        service = self._Service([{"sid": "ZN1", "path": "/x.pdf"}])
+
+        assert deployer.deployed_asset_versions(service, self._environment(None)) == []
+        assert service.fetched == []

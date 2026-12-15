@@ -9,7 +9,8 @@ A Twilio deployment is the complete set of functions in its build, so deploying
 a subset does not leave the others alone - it removes them, and every flow
 pointing at one starts 404ing mid-execution. Uploading both costs a little
 build time and makes `--publish-target` a rebuild of the flow rather than a
-redeployment of the account.
+redeployment of the account. For the same reason the new build carries the
+live build's assets forward, so a file uploaded in the Console survives.
 
 Credentials are per target and each is optional; what is missing is reported
 rather than assumed. Deploying with only one configured is normal and fine -
@@ -365,6 +366,28 @@ def upload_version(auth, service_sid: str, function_sid: str, path: str, source:
     return response.json()["sid"]
 
 
+def deployed_asset_versions(service, environment) -> list[dict]:
+    """Return the asset versions in the build an environment currently runs.
+
+    Args:
+        service: The service's SDK context, ``client.serverless.v1.services(sid)``.
+        environment: The environment instance.
+
+    Returns:
+        The asset version records of the live build, each with at least ``sid``
+        and ``path``; empty when the environment has never been deployed.
+
+    A build replaces everything the environment serves, and this script
+    uploads only functions. Assets added by hand in the Console - a PDF the
+    flow links to - must ride along in the new build or the redeploy removes
+    them.
+
+    """
+    if not environment.build_sid:
+        return []
+    return service.builds(environment.build_sid).fetch().asset_versions or []
+
+
 def main() -> None:
     """Create the service, upload both functions, build and deploy."""
     cfg.load_env()
@@ -450,8 +473,15 @@ def main() -> None:
         deployed[spec["friendly_name"]] = (function.sid, spec["path"])
         print(f"  uploaded {spec['file']} -> {version_sid}")
 
-    # 5. Build
+    # 5. Build, carrying the live build's assets forward
+    assets = deployed_asset_versions(
+        client.serverless.v1.services(service.sid), environment
+    )
+    for asset in assets:
+        print(f"  keeping asset    {asset['path']}")
+
     build = client.serverless.v1.services(service.sid).builds.create(
+        asset_versions=[asset["sid"] for asset in assets],
         function_versions=version_sids,
         dependencies=json.dumps(DEPENDENCIES),
     )
