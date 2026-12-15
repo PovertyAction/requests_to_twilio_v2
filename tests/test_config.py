@@ -11,6 +11,7 @@ from requests_to_twilio.config import (
     TwilioConfig,
     load_env,
     optional,
+    overridden_by_shell,
     require,
 )
 
@@ -47,6 +48,14 @@ def test_real_exported_value_wins(project, monkeypatch):
     monkeypatch.setenv("TWILIO_ACCOUNT_SID", "ACfromshell")
     load_env()
     assert require("TWILIO_ACCOUNT_SID") == "ACfromshell"
+
+
+def test_a_shell_value_that_replaces_dotenv_is_named(project, monkeypatch):
+    """The shell winning is right; doing it silently points rounds astray."""
+    monkeypatch.setenv("TWILIO_ACCOUNT_SID", "ACfromshell")
+    monkeypatch.setenv("TWILIO_NUMBER", "whatsapp:+15555550100")
+    load_env()
+    assert overridden_by_shell() == ["TWILIO_ACCOUNT_SID"]
 
 
 def test_empty_variable_does_not_shadow_dotenv(project, monkeypatch):

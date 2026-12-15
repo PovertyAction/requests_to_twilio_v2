@@ -74,6 +74,24 @@ def _fill_blanks(env_file: str) -> None:
             os.environ[name] = value
 
 
+def overridden_by_shell() -> list[str]:
+    """Return the `.env` keys whose value the shell environment replaces.
+
+    A shell value wins over `.env` (see `load_env`), which is right for CI and
+    easy to forget at a terminal: a `GOOGLE_SHEET_ID` exported for one project
+    sends the next project's round to the wrong sheet. Names only, since the
+    values include credentials.
+    """
+    found = find_dotenv(usecwd=True)
+    if not found:
+        return []
+    return sorted(
+        name
+        for name, value in dotenv_values(found).items()
+        if value and os.environ.get(name, "").strip() not in ("", value)
+    )
+
+
 def require(name: str) -> str:
     """Read a required environment variable.
 

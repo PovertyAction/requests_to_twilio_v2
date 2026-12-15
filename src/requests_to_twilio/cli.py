@@ -159,7 +159,7 @@ def _client() -> tuple[Client, cfg.TwilioConfig]:
 
 
 def _check_preloaded_data(
-    client: Client, flow_id: str, columns: list[str], *, force: bool
+    client: Client, flow_id: str, columns: list[str], *, force: bool, yes: bool
 ) -> frozenset[str]:
     """Compare a flow's flow.data references against the columns being sent.
 
@@ -258,6 +258,10 @@ def _check_preloaded_data(
         typer.secho("\n  (dry run, continuing)", fg=typer.colors.YELLOW)
         return required
 
+    if yes:
+        typer.secho("\n  (--yes, sending anyway)", fg=typer.colors.YELLOW)
+        return required
+
     if not typer.confirm("\nSend anyway?"):
         typer.echo("Aborted.")
         raise typer.Exit(code=1)
@@ -265,7 +269,7 @@ def _check_preloaded_data(
 
 
 def _check_inbound_routing(
-    client: Client, flow_id: str, from_number: str, *, force: bool
+    client: Client, flow_id: str, from_number: str, *, force: bool, yes: bool
 ) -> None:
     """Verify replies to this number will actually reach this flow.
 
@@ -351,6 +355,10 @@ def _check_inbound_routing(
         typer.secho("\n  (dry run, continuing)", fg=typer.colors.YELLOW)
         return
 
+    if yes:
+        typer.secho("\n  (--yes, sending anyway)", fg=typer.colors.YELLOW)
+        return
+
     if not typer.confirm("\nSend anyway?"):
         typer.echo("Aborted.")
         raise typer.Exit(code=1)
@@ -381,11 +389,12 @@ def _check_destination(client: Client, flow_id: str, *, force: bool) -> None:
     have: list[str] = []
     if target == "gsheets":
         tab = cfg.optional("GOOGLE_SHEET_TAB")
-        where = f"Row 1 of tab '{tab}'" if tab else "Row 1 of the sheet's first tab"
+        where = f"Row 1 of tab '{tab}'" if tab else "Row 1 of the first tab"
         absent = "is empty"
         fix = "just flow header-sheets <definition.json>"
         try:
             client_email, private_key, sheet_id = credentials_from_env()
+            where = f"{where} of sheet {sheet_id}"
             token = access_token(client_email, private_key)
             have = read_header(sheet_id=sheet_id, tab=tab, token=token)
         except SheetsError as exc:
@@ -549,12 +558,28 @@ def launch_cmd(
             help="Do not compare the flow's flow.data references against --columns.",
         ),
     ] = False,
+    yes: Annotated[
+        bool,
+        typer.Option(
+            "--yes",
+            "-y",
+            help="Answer yes to 'Send anyway?'. The findings still print; a "
+            "destination missing columns still blocks.",
+        ),
+    ] = False,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
     """Send a Studio flow execution to every number in a sample file."""
     configure(verbose)
     cfg.load_env()
     client, conf = _client()
+
+    shadowed = cfg.overridden_by_shell()
+    if shadowed:
+        typer.secho(
+            f"  note: the shell environment replaces .env for {', '.join(shadowed)}",
+            fg=typer.colors.YELLOW,
+        )
 
     try:
         resolved_flow = conf.resolve_flow_id(flow_id)
@@ -567,9 +592,11 @@ def launch_cmd(
     required: frozenset[str] = frozenset()
     if not skip_preload_check:
         required = _check_preloaded_data(
-            client, resolved_flow, column_list, force=dry_run
+            client, resolved_flow, column_list, force=dry_run, yes=yes
         )
-        _check_inbound_routing(client, resolved_flow, resolved_from, force=dry_run)
+        _check_inbound_routing(
+            client, resolved_flow, resolved_from, force=dry_run, yes=yes
+        )
     _check_destination(client, resolved_flow, force=dry_run)
 
     try:

@@ -357,7 +357,7 @@ class TestASendChecksTheDestinationFirst:
         with pytest.raises(typer.Exit):
             self.check(monkeypatch, build(starter_spec("en")))
         out = capsys.readouterr().out
-        assert "Row 1 of tab 'data' is empty" in out
+        assert "Row 1 of tab 'data' of sheet SHEET is empty" in out
         assert "just flow header-sheets" in out
 
     def test_a_dry_run_reports_it_and_carries_on(self, monkeypatch, sheet, capsys):
