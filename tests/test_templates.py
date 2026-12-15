@@ -15,6 +15,7 @@ from twilio.base.exceptions import TwilioRestException
 
 from requests_to_twilio.templates import (
     TemplateError,
+    check_variables,
     delete,
     drifted_types,
     submit,
@@ -146,6 +147,34 @@ class TestUnsubmittableTypes:
         assert unsubmittable_types(fake_client(fails=True), "HXgone") == []
 
 
+class TestEdgeVariables:
+    """Meta rejects a template whose text starts or ends with a variable."""
+
+    def test_a_trailing_variable_blocks_the_submission(self):
+        client = fake_client({"twilio/text": {"body": "Hola {{1}}"}})
+        blocked = unsubmittable_types(client, "HXedge")
+        assert [name for name, _ in blocked] == ["twilio/text"]
+
+    def test_a_leading_variable_blocks_the_submission(self):
+        client = fake_client({"twilio/text": {"body": "{{1}}, gracias."}})
+        assert unsubmittable_types(client, "HXedge")
+
+    def test_a_closing_period_is_enough(self):
+        client = fake_client({"twilio/text": {"body": "Hola {{1}}."}})
+        assert unsubmittable_types(client, "HXok") == []
+
+    def test_a_card_body_is_read_as_well_as_its_title(self):
+        types = {"twilio/card": {"title": "Hola.", "body": "Su caso es {{1}}"}}
+        assert unsubmittable_types(fake_client(types), "HXcard")
+
+    def test_create_warns_before_anything_reaches_twilio(self):
+        definition = {
+            "types": {"twilio/text": {"body": "Hola {{1}}"}},
+            "variables": {"1": "Ana"},
+        }
+        assert any("starts or ends" in w for w in check_variables(definition))
+
+
 class TestDelete:
     """Deleting is what makes "created but not submitted" actually reversible.
 
@@ -186,7 +215,7 @@ class TestDelete:
 class TestSubmit:
     def test_refuses_a_list_picker(self):
         client = fake_client({"twilio/list-picker": {}})
-        with pytest.raises(TemplateError, match="does not review"):
+        with pytest.raises(TemplateError, match="would not approve"):
             submit(client, "HXlist", "demo_arm2_p1_en", "UTILITY")
 
     def test_rejects_a_bad_category_before_touching_the_api(self):

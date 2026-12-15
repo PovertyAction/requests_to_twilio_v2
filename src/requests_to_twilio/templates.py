@@ -20,6 +20,7 @@ the only chance to get it right.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -129,6 +130,11 @@ def check_variables(definition: dict[str, Any]) -> list[str]:
     warnings: list[str] = []
     declared = definition.get("variables") or {}
 
+    warnings.extend(
+        f"{type_name}: {EDGE_VARIABLE}"
+        for type_name in edge_variables(definition["types"])
+    )
+
     for type_name, body in definition["types"].items():
         text = (body.get("body") or body.get("title") or "").strip()
         if not text:
@@ -143,12 +149,6 @@ def check_variables(definition: dict[str, Any]) -> list[str]:
                 "variables have no sample."
             )
 
-        if text.startswith("{{") or text.endswith("}}"):
-            warnings.append(
-                f"{type_name}: body starts or ends with a variable. Meta requires "
-                "a sample for these and often rejects them."
-            )
-
         for action in body.get("actions") or []:
             title = action.get("title") or ""
             if len(title) > 20:
@@ -160,10 +160,34 @@ def check_variables(definition: dict[str, Any]) -> list[str]:
     return warnings
 
 
+#: Meta's rule, not a habit of its reviewers: a template whose text begins or
+#: ends with a parameter is rejected every time.
+EDGE_VARIABLE = (
+    "the text starts or ends with a variable, which Meta always rejects; put "
+    "words before it and after it (a closing period is enough)"
+)
+
+_EDGE = re.compile(r"^\{\{\s*\w+\s*\}\}|\{\{\s*\w+\s*\}\}$")
+
+
+def edge_variables(types: dict[str, Any]) -> list[str]:
+    """Return the content types whose body or title starts or ends with a variable.
+
+    Both fields are read: a card carries its main text in ``title`` and may
+    carry more in ``body``, and either one reaches Meta.
+    """
+    return [
+        type_name
+        for type_name, fields in types.items()
+        if any(
+            _EDGE.search(str(fields.get(key) or "").strip())
+            for key in ("body", "title")
+        )
+    ]
+
+
 def _placeholders(text: str) -> list[str]:
     """Extract ``{{1}}``-style placeholder names from template text."""
-    import re
-
     return re.findall(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}", text)
 
 
@@ -227,7 +251,7 @@ def drifted_types(existing: Any, definition: dict[str, Any]) -> list[str]:
 
 
 def unsubmittable_types(client: Client, sid: str) -> list[tuple[str, str]]:
-    """Return the template's content types that Meta will not review.
+    """Return the template's content types that Meta will not approve.
 
     Args:
         client: An authenticated Twilio client.
@@ -247,8 +271,11 @@ def unsubmittable_types(client: Client, sid: str) -> list[tuple[str, str]]:
         logger.warning("Could not fetch %s to check its content types", sid)
         return []
 
-    present = set(content.types or {})
-    return [(name, why) for name, why in UNSUBMITTABLE_TYPES.items() if name in present]
+    types = content.types or {}
+    blocked = [
+        (name, why) for name, why in UNSUBMITTABLE_TYPES.items() if name in types
+    ]
+    return blocked + [(name, EDGE_VARIABLE) for name in edge_variables(types)]
 
 
 def create(client: Client, definition: dict[str, Any]) -> Any:
@@ -318,10 +345,7 @@ def submit(client: Client, sid: str, name: str, category: str) -> Any:
     if blocked:
         detail = "\n".join(f"  {name}: {why}" for name, why in blocked)
         raise TemplateError(
-            f"Refusing to submit {sid}: it contains a content type WhatsApp "
-            f"does not review.\n{detail}\n\n"
-            "Create it and use it in session instead - it works today and "
-            "needs no approval."
+            f"Refusing to submit {sid}: Meta would not approve it.\n{detail}"
         )
 
     request = ApprovalCreateList.ContentApprovalRequest(

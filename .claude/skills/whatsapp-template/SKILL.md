@@ -355,8 +355,8 @@ and `_close`.
 first three automatically. Check the rest by reading.
 
 - **A variable with no sample.** Every `{{1}}` needs an entry in `variables`.
-- **Body starts or ends with a variable.** `"Hi {{1}}"` as the entire opening is
-  high-risk; put words around it.
+- **Body starts or ends with a variable.** Meta always rejects it, so submitting
+  refuses it. `"Hola {{1}}."` passes: a closing period is enough.
 - **Button title over 20 characters.** WhatsApp truncates silently.
 - **Two adjacent variables** - `{{1}} {{2}}` reads as spam.
 - **Promotional framing in a UTILITY submission** - Meta re-categorises rather
